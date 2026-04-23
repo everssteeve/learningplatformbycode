@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  memberships   PerimetreMembre[]
+  objetsCreated         ObjetApprentissage[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Organisation {
+  id          String       @id @default(cuid())
+  nom         String
+  description String?
+  contexte    String?
+  perimetres  Perimetre[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+// Niveaux de visibilité
+// PRIVE = visible seulement par le créateur
+// PARTAGE = visible par les membres du périmètre
+// ORGANISATION = visible par tous
+
+model Perimetre {
+  id              String            @id @default(cuid())
+  nom             String
+  description     String?
+  enjeux          String?
+  intentions      String?
+  contraintes     String?
+  contextInitial  String?
+  charteAcceptee  Boolean           @default(false)
+  charteAccepteeAt DateTime?
+  statut          String            @default("ACTIF") // ACTIF, ARCHIVE, CLOS
+  organisationId  String
+  organisation    Organisation      @relation(fields: [organisationId], references: [id])
+  parentId        String?
+  parent          Perimetre?        @relation("PerimetreHierarchie", fields: [parentId], references: [id])
+  enfants         Perimetre[]       @relation("PerimetreHierarchie")
+  membres         PerimetreMembre[]
+  objets          ObjetApprentissage[]
+  syntheses       Synthese[]
+  onboardings     OnboardingNarratif[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+}
+
+model PerimetreMembre {
+  id          String    @id @default(cuid())
+  perimetreId String
+  userId      String
+  role        String    @default("LECTEUR") // COACH, LECTEUR, GARDIEN
+  perimetre   Perimetre @relation(fields: [perimetreId], references: [id])
+  user        User      @relation(fields: [userId], references: [id])
+  createdAt   DateTime  @default(now())
+
+  @@unique([perimetreId, userId])
+}
+
+model ObjetApprentissage {
+  id           String    @id @default(cuid())
+  type         String    // TENSION, HYPOTHESE, DECISION, EXPERIMENTATION, APPRENTISSAGE
+  titre        String
+  contenu      String
+  visibilite   String    @default("PARTAGE") // PRIVE, PARTAGE, ORGANISATION
+  perimetreId  String
+  perimetre    Perimetre @relation(fields: [perimetreId], references: [id])
+  auteurId     String
+  auteur       User      @relation(fields: [auteurId], references: [id])
+
+  // Champs spécifiques Décision
+  intention           String?
+  conditionsValidite  String?
+  raisonEtre          String?
+
+  // Champs spécifiques Apprentissage
+  maturite            String? // EMERGENT, STABILISE, REMIS_EN_QUESTION
+
+  // Champs spécifiques Expérimentation
+  statut              String? // EN_COURS, TERMINEE, ABANDONNEE
+  hypotheseDepart     String?
+  resultats           String?
+
+  // Navigation temporelle
+  periodeDebut        DateTime?
+  periodeFin          DateTime?
+
+  // Relations
+  liensSource         LienObjet[] @relation("LienSource")
+  liensCible          LienObjet[] @relation("LienCible")
+  reformulations      Reformulation[]
+
+  // Méta-apprentissage (V2)
+  metaPatterns        MetaPattern[]
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model LienObjet {
+  id          String             @id @default(cuid())
+  sourceId    String
+  source      ObjetApprentissage @relation("LienSource", fields: [sourceId], references: [id])
+  cibleId     String
+  cible       ObjetApprentissage @relation("LienCible", fields: [cibleId], references: [id])
+  nature      String             // GENERE, VALIDE, CONTREDIT, APPROFONDIT, TRANSFORME
+  description String?
+  createdAt   DateTime           @default(now())
+
+  @@unique([sourceId, cibleId, nature])
+}
+
+model Reformulation {
+  id        String             @id @default(cuid())
+  objetId   String
+  objet     ObjetApprentissage @relation(fields: [objetId], references: [id])
+  contenu   String
+  raison    String?
+  createdAt DateTime           @default(now())
+}
+
+model Synthese {
+  id          String    @id @default(cuid())
+  perimetreId String
+  perimetre   Perimetre @relation(fields: [perimetreId], references: [id])
+  titre       String
+  contenu     String
+  dateDebut   DateTime
+  dateFin     DateTime
+  themes      String?   // JSON stringified array
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model QuestionGuide {
+  id          String   @id @default(cuid())
+  typeObjet   String   // TENSION, HYPOTHESE, DECISION, EXPERIMENTATION, APPRENTISSAGE, GENERAL
+  contexte    String?
+  question    String
+  ordre       Int      @default(0)
+  actif       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model OnboardingNarratif {
+  id          String    @id @default(cuid())
+  perimetreId String
+  perimetre   Perimetre @relation(fields: [perimetreId], references: [id])
+  titre       String
+  contenu     String    // Récit narratif généré
+  rolesCibles String    // JSON: ["COACH", "SPONSOR", "LECTEUR"]
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// V2 - Méta-apprentissages
+model MetaPattern {
+  id          String               @id @default(cuid())
+  nom         String
+  description String
+  type        String               // PATTERN_RECURRENT, ANGLE_MORT, FORCE
+  objets      ObjetApprentissage[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+}
+
+// V2 - Archivage narratif
+model ArchivageNarratif {
+  id          String   @id @default(cuid())
+  perimetreId String
+  titre       String
+  recit       String
+  periodeDebut DateTime
+  periodeFin  DateTime
+  apprentissagesCles String? // JSON array of IDs
+  decisionsCles      String? // JSON array of IDs
+  createdAt   DateTime @default(now())
+}
+
+// V3 - Bibliothèque de cas
+model CasAnonyme {
+  id          String   @id @default(cuid())
+  titre       String
+  secteur     String?
+  taille      String?  // TPE, PME, ETI, GRAND_GROUPE
+  contexte    String
+  enjeux      String
+  trajectoire String   // récit anonymisé
+  apprentissagesCles String
+  tags        String   // JSON array
+  actif       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
